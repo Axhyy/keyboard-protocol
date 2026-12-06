@@ -91,7 +91,9 @@ and addresses the slot whose wpid is catalogued, as Solaar does.
 Battery comes from the original `0x1000` batteryStatus (`[level%, next%,
 status]`, read with fn 0) when neither `0x1004` nor `0x1001` is advertised.
 Fn inversion (`0x40A0`, or `0x40A2` when that is absent) reads bit 0 of fn 0
-and writes `[state]` with fn 1, verified by a read-back. `0x40A3` (K375s-style
+and writes `[state]` with fn 1, verified by a read-back. State 1 means the top
+row sends media keys without Fn and F1–F12 need Fn; the K400 Plus reads
+`01 01` (state, then power-on default) after a power cycle. `0x40A3` (K375s-style
 Fn swap with a `0xFF` prefix) is not implemented.
 
 A K400 Plus (wpid `0x404D`, HID++ 4.1) on a `0xC52B` receiver was probed
