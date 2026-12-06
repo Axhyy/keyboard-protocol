@@ -473,14 +473,13 @@ export const LOGITECH_GESTURE = {
 export const LOGITECH_GESTURE_PARAM_SCALE = 4;
 /** The scale factor for normal (100%) pointer speed. */
 export const LOGITECH_POINTER_SCALE_NORMAL = 256;
-/** Lowest scale factor, as Solaar uses for the same parameter (18%). */
-export const LOGITECH_POINTER_SCALE_MIN = 0x2e;
 /**
- * Highest scale factor offered (1000%). Solaar stops at `0x1FF` (200%), but
- * a K400 Plus stores and reads back any 16-bit value, and 400% moves the
- * pointer visibly faster than 200%.
+ * Pointer scale-factor bounds: 10% to 200%. A K400 Plus stores any 16-bit
+ * value, but on hardware the pointer stops getting faster above `0x1FF`
+ * (Solaar's cap) and is still visibly slower below Solaar's `0x2E` (18%).
  */
-export const LOGITECH_POINTER_SCALE_MAX = 0xa00;
+export const LOGITECH_POINTER_SCALE_MIN = 0x1a;
+export const LOGITECH_POINTER_SCALE_MAX = 0x1ff;
 
 export interface LogitechGestureField {
   id: number;
