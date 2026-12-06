@@ -910,8 +910,10 @@ export interface LogitechKeyboardState {
   gameMode?: import("./game-mode.js").LogitechGameModeState | null;
   onboardMemory?: boolean;
   /**
-   * `0x40A0`/`0x40A2` Fn inversion: true when F1–F12 are the default and the
-   * media keys need Fn. Absent or null when the keyboard does not advertise it.
+   * `0x40A0`/`0x40A2` Fn inversion: true when the top row sends its media or
+   * special functions without Fn and F1–F12 need Fn (the K400 Plus default,
+   * Solaar's "swap Fx function"); false when F1–F12 work without Fn. Absent or
+   * null when the keyboard does not advertise it.
    */
   fnInversion?: boolean | null;
   /** `0x4521` keys the firmware can disable, and which are disabled. */
