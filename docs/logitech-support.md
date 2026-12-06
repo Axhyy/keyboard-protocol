@@ -112,14 +112,19 @@ and the F-row behaviour changed. Further settings follow Solaar's handling:
   gesture 34 (Fn+click suppression) is flagged persistent; the other gesture
   settings are lost when the keyboard powers off.
 
+Only gesture 34 survives a power cycle. Fn inversion and the disabled keys
+are lost as well, though neither feature reports persistence; Logi Options+
+and Solaar keep these settings on the host and write them again after each
+reconnect.
+
 Results on that K400 Plus, Windows 11, through the OpenMouse UI:
 
 | Setting | Result |
 | --- | --- |
-| Fn inversion (`0x40A2`) | Works |
-| Disable keys (`0x4521`) | Works |
-| Pointer speed (`0x6501` parameter 4) | Works |
-| Natural scrolling (gesture 45) | Works |
+| Fn inversion (`0x40A2`) | Works; lost when the keyboard powers off |
+| Disable keys (`0x4521`) | Works; lost when the keyboard powers off (mask read back as `0x00`) |
+| Pointer speed (`0x6501` parameter 4) | Works; lost when the keyboard powers off |
+| Natural scrolling (gesture 45) | Works; lost when the keyboard powers off |
 | Taps (gestures 1, 2, 10, 30) | Bits change and read back, no effect. The firmware does not flag them `showInUi`; tapping follows gesture 34 instead |
 | Edge swipes (64, 65, 67), pinch zoom (84) | Bits change and read back, no visible effect. Flagged `showInUi`, but these are Windows 8 charm gestures |
 
