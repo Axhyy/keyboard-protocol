@@ -1196,51 +1196,65 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 50; i += 1) await new Promise(resolve => setImmediate(resolve));
 }
 
-test("watching reconnects turns on the receiver's wireless notifications and keeps its other flags", async () => {
+test("watching the link turns on the receiver's wireless notifications and keeps its other flags", async () => {
   const device = new FakeUnifyingK400();
   const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
-  const stop = client.watchReconnect(() => undefined);
+  const stop = client.watchLink(() => undefined);
   await settle();
   assert.equal(device.notificationFlags, 0x000900);
   const writes = device.writes.filter(write => write.featureIndex === 0x80).length;
   stop();
   // Already on: a second watcher reads the register and leaves it alone.
-  client.watchReconnect(() => undefined)();
+  client.watchLink(() => undefined)();
   await settle();
   assert.equal(device.writes.filter(write => write.featureIndex === 0x80).length, writes);
 });
 
-test("a switched-on K400 Plus is reported once for its link-up and 0x1D4B pair", async (t) => {
+test("a K400 Plus switched off and on is reported offline, then online once for its link-up and 0x1D4B pair", async (t) => {
   let now = 10_000;
   t.mock.method(Date, "now", () => now);
   const device = new FakeUnifyingK400();
   const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
-  let count = 0;
-  const stop = client.watchReconnect(() => { count += 1; });
+  const events: boolean[] = [];
+  const stop = client.watchLink(online => { events.push(online); });
   await settle();
   // Captured order: link down, link up, then the keyboard's reconnection event.
   device.notify([0x02, 0x41, 0x04, 0x61, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
-  assert.equal(count, 0);
+  device.notify([0x02, 0x41, 0x04, 0x61, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
+  assert.deepEqual(events, [false]);
+  // Offline: requests fail at once rather than waiting for a timeout.
+  const sent = device.writes.length;
+  await assert.rejects(client.readStatus(), /switched off or out of range/);
+  assert.equal(device.writes.length, sent);
   device.notify([0x02, 0x41, 0x04, 0xa1, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
   device.notify([0x02, 0x06, 0x00, 0x01, 0x01, 0x01]);
-  assert.equal(count, 1);
+  assert.deepEqual(events, [false, true]);
+  assert.ok((await client.readStatus()).logitech);
   // Another slot's device, and later the keyboard event on its own.
   device.notify([0x03, 0x41, 0x04, 0xa1, 0x11, 0x40], LOGITECH_SHORT_REPORT_ID);
-  assert.equal(count, 1);
+  device.notify([0x03, 0x41, 0x04, 0x61, 0x11, 0x40], LOGITECH_SHORT_REPORT_ID);
+  assert.deepEqual(events, [false, true]);
   now += 5_000;
   device.notify([0x02, 0x06, 0x00, 0x01, 0x01, 0x01]);
-  assert.equal(count, 2);
+  assert.deepEqual(events, [false, true, true]);
+  // A quick off-and-on is still reported in full.
+  device.notify([0x02, 0x41, 0x04, 0x61, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
+  device.notify([0x02, 0x41, 0x04, 0xa1, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
+  assert.deepEqual(events, [false, true, true, false, true]);
+  device.notify([0x02, 0x41, 0x04, 0x61, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
   stop();
+  // Stopping the watch also lifts the offline state.
+  assert.ok((await client.readStatus()).logitech);
   now += 5_000;
   device.notify([0x02, 0x41, 0x04, 0xa1, 0x4d, 0x40], LOGITECH_SHORT_REPORT_ID);
-  assert.equal(count, 2);
+  assert.deepEqual(events, [false, true, true, false, true, false]);
 });
 
 test("a 0x1D4B event that is not a reconnection is ignored", async () => {
   const device = new FakeUnifyingK400();
   const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
   let count = 0;
-  client.watchReconnect(() => { count += 1; });
+  client.watchLink(() => { count += 1; });
   await settle();
   device.notify([0x02, 0x06, 0x00, 0x00, 0x00, 0x00]);
   assert.equal(count, 0);
