@@ -201,6 +201,8 @@ export class LogitechKeyboardHidClient {
   private receiver = false;
   private indexResolved = false;
   private session = 0;
+  /** Set by `watchLink` while the receiver reports the keyboard's link as down. */
+  private linkDown = false;
   private rgbHost: RgbHostSession | null = null;
 
   constructor(device: HIDDevice, private readonly endpoint?: LogitechKeyboardReceiverEndpoint) {
@@ -326,6 +328,7 @@ export class LogitechKeyboardHidClient {
 
   async close(): Promise<void> {
     this.session += 1;
+    this.linkDown = false;
     this.gameModeKeys = null;
     this.gestureLayout = null;
     const pending = this.pending;
@@ -367,6 +370,7 @@ export class LogitechKeyboardHidClient {
       if (session !== this.session) throw new Error("Logitech keyboard disconnected.");
       return this.responseParams(decodeLogitechResponse(reportId, reply));
     }
+    if (this.linkDown) throw new Error("The Logitech keyboard is switched off or out of range.");
     this.assertReportIdSupported(reportId);
     const response = await new Promise<LogitechResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -718,23 +722,39 @@ export class LogitechKeyboardHidClient {
   }
 
   /**
-   * Call `listener` each time the keyboard comes back after being switched off
-   * or out of range, so a host can apply settings the keyboard forgot (the
-   * K400 Plus keeps only gesture 34 across a power cycle). Two signals are
-   * watched, as either may arrive alone: the keyboard's own `0x1D4B`
-   * reconnection event and, through a Unifying receiver, the link-up
-   * notification `0x41`. Watching turns on the receiver's wireless
-   * notifications when they are off, as Solaar does; the flag lives in the
-   * receiver's RAM until it is unplugged. Signals closer than two seconds
-   * apart are one reconnection.
+   * Follow the keyboard's wireless link, as the shared-receiver driver does for
+   * LIGHTSPEED mice: `listener(false)` when the keyboard is switched off or
+   * leaves range, `listener(true)` when it comes back. A host can then show the
+   * keyboard as not connected and, on its return, apply settings it forgot
+   * (the K400 Plus keeps only gesture 34 across a power cycle) and read its
+   * status again. While the link is down, requests fail at once instead of
+   * waiting for a timeout.
+   *
+   * Two signals are watched, as either may arrive alone: through a Unifying
+   * receiver, the connection notification `0x41` (link up and down), and the
+   * keyboard's own `0x1D4B` reconnection event. Watching turns on the
+   * receiver's wireless notifications when they are off, as Solaar does; the
+   * flag lives in the receiver's RAM until it is unplugged. Link-up signals
+   * closer than two seconds apart are one reconnection.
    */
-  watchReconnect(listener: () => void): () => void {
-    let last = -Infinity;
-    const fire = (): void => {
+  watchLink(listener: (online: boolean) => void): () => void {
+    let lastUp = -Infinity;
+    let online: boolean | null = null;
+    const report = (up: boolean): void => {
       const now = Date.now();
-      if (now - last < RECONNECT_COALESCE_MS) return;
-      last = now;
-      listener();
+      if (up) {
+        const wasDown = online === false;
+        online = true;
+        this.linkDown = false;
+        if (!wasDown && now - lastUp < RECONNECT_COALESCE_MS) return;
+        lastUp = now;
+        listener(true);
+      } else {
+        if (online === false) return;
+        online = false;
+        this.linkDown = true;
+        listener(false);
+      }
     };
     const onReport = (event: HIDInputReportEvent): void => {
       if (event.reportId !== LOGITECH_SHORT_REPORT_ID && event.reportId !== LOGITECH_LONG_REPORT_ID) return;
@@ -742,7 +762,7 @@ export class LogitechKeyboardHidClient {
       if (this.receiver && !this.endpoint) {
         const link = decodeLogitechConnectionNotification(data);
         if (link) {
-          if (link.deviceIndex === this.deviceIndex && link.linkEstablished) fire();
+          if (link.deviceIndex === this.deviceIndex) report(link.linkEstablished);
           return;
         }
       }
@@ -750,7 +770,7 @@ export class LogitechKeyboardHidClient {
       const response = decodeLogitechResponse(event.reportId, data);
       if (!index || !response || response.errorCode !== null || response.deviceIndex !== this.deviceIndex
         || response.featureIndex !== index || response.functionId !== 0 || response.softwareId !== 0) return;
-      if (decodeLogitechWirelessStatus(response.params)?.status === 1) fire();
+      if (decodeLogitechWirelessStatus(response.params)?.status === 1) report(true);
     };
     this.device.addEventListener("inputreport", onReport);
     void this.serialized(async () => {
@@ -760,7 +780,10 @@ export class LogitechKeyboardHidClient {
         await this.enableWirelessNotifications().catch(() => undefined);
       }
     }).catch(() => undefined);
-    return () => this.device.removeEventListener("inputreport", onReport);
+    return () => {
+      this.device.removeEventListener("inputreport", onReport);
+      this.linkDown = false;
+    };
   }
 
   /** Set the wireless bit in the receiver's notification register, keeping the other flags. */

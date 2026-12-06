@@ -119,8 +119,11 @@ are lost as well, though neither feature reports persistence; Logi Options+
 and Solaar keep these settings on the host and write them again after each
 reconnect.
 
-`watchReconnect()` tells a host when to do that. Switching the K400 Plus on
-produces two signals, captured here as sent: the receiver's link-up
+`watchLink()` tells a host when to do that, following the link the way the
+shared-receiver driver follows LIGHTSPEED mice: it reports the keyboard
+offline when it switches off (requests then fail at once instead of timing
+out) and online when it returns. Switching the K400 Plus on produces two
+signals, captured here as sent: the receiver's link-up
 notification `10 01 41 04 a1 4d 40` (flags bit 6 clear, wpid `0x404D`
 little-endian; `61` instead of `a1` is the link going down), and the
 keyboard's own `0x1D4B` wireless-status event `11 01 04 00 01 01 01`
