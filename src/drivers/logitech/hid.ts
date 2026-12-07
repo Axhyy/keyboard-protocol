@@ -364,13 +364,13 @@ export class LogitechKeyboardHidClient {
     long = this.longReports,
   ): Promise<Uint8Array> {
     const { reportId, data } = encodeLogitechRequest(this.deviceIndex, featureIndex, functionId, params, long);
+    if (this.linkDown) throw new Error("The Logitech keyboard is switched off or out of range.");
     if (this.endpoint) {
       const session = this.session;
       const reply = await this.endpoint.request(reportId, data, timeoutMs);
       if (session !== this.session) throw new Error("Logitech keyboard disconnected.");
       return this.responseParams(decodeLogitechResponse(reportId, reply));
     }
-    if (this.linkDown) throw new Error("The Logitech keyboard is switched off or out of range.");
     this.assertReportIdSupported(reportId);
     const response = await new Promise<LogitechResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -745,6 +745,7 @@ export class LogitechKeyboardHidClient {
   watchLink(listener: (online: boolean) => void): () => void {
     let lastUp = -Infinity;
     let online: boolean | null = null;
+    let statusIndex = 0;
     const report = (up: boolean): void => {
       const now = Date.now();
       if (up) {
@@ -763,24 +764,24 @@ export class LogitechKeyboardHidClient {
     };
     const onReport = (event: HIDInputReportEvent): void => {
       if (event.reportId !== LOGITECH_SHORT_REPORT_ID && event.reportId !== LOGITECH_LONG_REPORT_ID) return;
+      if (!this.indexResolved && !this.endpoint) return;
       const data = new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength);
-      if (this.receiver && !this.endpoint) {
+      if (this.receiver) {
         const link = decodeLogitechConnectionNotification(data);
         if (link) {
           if (link.deviceIndex === this.deviceIndex) report(link.linkEstablished);
           return;
         }
       }
-      const index = this.featureIndexes.get(LOGITECH_FEATURE.wirelessDeviceStatus);
       const response = decodeLogitechResponse(event.reportId, data);
-      if (!index || !response || response.errorCode !== null || response.deviceIndex !== this.deviceIndex
-        || response.featureIndex !== index || response.functionId !== 0 || response.softwareId !== 0) return;
+      if (!statusIndex || !response || response.errorCode !== null || response.deviceIndex !== this.deviceIndex
+        || response.featureIndex !== statusIndex || response.functionId !== 0 || response.softwareId !== 0) return;
       if (decodeLogitechWirelessStatus(response.params)?.status === 1) report(true);
     };
     this.device.addEventListener("inputreport", onReport);
     void this.serialized(async () => {
       await this.open();
-      await this.getFeature(LOGITECH_FEATURE.wirelessDeviceStatus).catch(() => 0);
+      statusIndex = await this.getFeature(LOGITECH_FEATURE.wirelessDeviceStatus).catch(() => 0);
       if (this.receiver && !this.endpoint && UNIFYING_RECEIVERS.has(this.device.productId)) {
         await this.enableWirelessNotifications().catch(() => undefined);
       }

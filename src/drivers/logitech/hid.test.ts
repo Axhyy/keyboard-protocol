@@ -1344,3 +1344,60 @@ test("a 0x1D4B event that is not a reconnection is ignored", async () => {
   device.notify([0x02, 0x06, 0x00, 0x00, 0x00, 0x00]);
   assert.equal(count, 0);
 });
+
+test("the keyboard's 0x1D4B reconnection is still reported after a status refresh", async () => {
+  const device = new FakeUnifyingK400();
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  const events: boolean[] = [];
+  client.watchLink(online => { events.push(online); });
+  await settle();
+  await client.readStatus({ refreshFeatures: true });
+  device.notify([0x02, 0x06, 0x00, 0x01, 0x01, 0x01]);
+  assert.deepEqual(events, [true]);
+});
+
+test("a link-down for a slot probed before the keyboard is found does not stall discovery", async () => {
+  const device = new FakeUnifyingK400();
+  const send = device.sendReport.bind(device);
+  let sent = false;
+  device.sendReport = async (reportId: number, source: BufferSource) => {
+    const data = new Uint8Array(source as ArrayBuffer);
+    if (!sent && data[0] === 0x01) {
+      sent = true;
+      device.notify([0x01, 0x41, 0x04, 0x61, 0x11, 0x40], LOGITECH_SHORT_REPORT_ID);
+    }
+    return send(reportId, source);
+  };
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  const events: boolean[] = [];
+  client.watchLink(online => { events.push(online); });
+  await settle();
+  assert.ok(sent);
+  assert.deepEqual(events, []);
+  assert.equal((await client.readStatus()).name, "K400 Plus");
+});
+
+test("a keyboard behind a shared receiver endpoint is reported offline and fails fast", async () => {
+  const receiver = new FakeLogitechKeyboard();
+  receiver.productId = 0xc547;
+  receiver.deviceIndex = 2;
+  receiver.opened = true;
+  let requests = 0;
+  const client = new LogitechKeyboardHidClient(receiver as unknown as HIDDevice, {
+    slot: 2, productId: 0xc352, longReports: true,
+    async request(_reportId, body) {
+      requests += 1;
+      return new Uint8Array(receiver.reply(body[1], body[2] >> 4, Array.from(body.subarray(3))).buffer);
+    },
+  });
+  const events: boolean[] = [];
+  client.watchLink(online => { events.push(online); });
+  await settle();
+  const listeners = (receiver as unknown as { listeners: Set<(event: HIDInputReportEvent) => void> }).listeners;
+  const data = Uint8Array.of(0x02, 0x41, 0x04, 0x61, 0x4d, 0x40);
+  for (const listener of [...listeners]) listener({ reportId: LOGITECH_SHORT_REPORT_ID, data: new DataView(data.buffer) } as unknown as HIDInputReportEvent);
+  assert.deepEqual(events, [false]);
+  const before = requests;
+  await assert.rejects(client.setBrightness(300), /switched off or out of range/);
+  assert.equal(requests, before);
+});
